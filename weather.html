@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Simple Weather App — Hourly Temps</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--muted:#9aa7bf;--accent:#60a5fa}
+    *{box-sizing:border-box}
+    body{font-family:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial; margin:0; min-height:100vh; background:linear-gradient(180deg,#071022 0%, #071a2a 60%); color:#e6eef8; display:flex; align-items:center; justify-content:center; padding:24px}
+    .app{width:100%; max-width:900px}
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); border:1px solid rgba(255,255,255,0.04); border-radius:14px; padding:18px}
+    header{display:flex; gap:12px; align-items:center; margin-bottom:14px}
+    h1{font-size:20px; margin:0}
+    .controls{display:flex; gap:8px; margin-top:8px}
+    input[type=text]{flex:1; padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.06); background:transparent; color:inherit}
+    button{padding:10px 14px; border-radius:10px; border:0; background:var(--accent); color:#02233a; font-weight:600; cursor:pointer}
+    button.secondary{background:transparent; border:1px solid rgba(255,255,255,0.06); color:var(--muted)}
+    .meta{display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:12px}
+    .location{font-size:18px; font-weight:700}
+    .small{color:var(--muted); font-size:13px}
+    .current{display:flex; gap:18px; align-items:center; margin-top:14px}
+    .current .bigtemp{font-size:44px; font-weight:800}
+    .current img{width:64px; height:64px}
+    .hourly{margin-top:16px}
+    .hourly-track{display:flex; gap:12px; overflow:auto; padding-bottom:8px}
+    .hour{min-width:86px; background:rgba(255,255,255,0.02); border-radius:10px; padding:10px; text-align:center; border:1px solid rgba(255,255,255,0.02)}
+    .hour .t{font-size:14px; font-weight:700}
+    .hour .temp{font-size:16px; margin-top:6px}
+    footer{margin-top:14px; display:flex; justify-content:space-between; align-items:center; gap:12px}
+    .note{color:var(--muted); font-size:13px}
+    .error{color:#ffcccc; background:rgba(255,0,0,0.06); padding:8px 10px; border-radius:8px; margin-top:10px}
+    @media (max-width:520px){.current .bigtemp{font-size:34px} .hour{min-width:78px}}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="card">
+      <header>
+        <div>
+          <h1>Weather — hourly temperatures</h1>
+          <div class="small">Type a city or use your device location</div>
+        </div>
+      </header>
+
+      <div class="controls">
+        <input id="locationInput" type="text" placeholder="Enter city or place (e.g., London, Delhi, 10001)" value="London">
+        <button id="searchBtn">Search</button>
+        <button id="geoBtn" class="secondary">Use my location</button>
+      </div>
+
+      <div id="error" style="display:none" class="error"></div>
+
+      <div id="result" style="display:none">
+        <div class="meta">
+          <div>
+            <div class="location" id="locName"></div>
+            <div class="small" id="localTime"></div>
+          </div>
+          <div class="small" id="conds"></div>
+        </div>
+
+        <div class="current">
+          <img id="condIcon" src="" alt="">
+          <div>
+            <div class="bigtemp" id="currentTemp"></div>
+            <div class="small" id="feelsLike"></div>
+          </div>
+        </div>
+
+        <div class="hourly">
+          <div class="small">Hourly temperature (today)</div>
+          <div id="hourlyTrack" class="hourly-track"></div>
+        </div>
+
+        <footer>
+          <div class="note">Data from WeatherAPI.com</div>
+          <div class="small" id="lastUpdated"></div>
+        </footer>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    // === CONFIG ===
+    // Replace this API key with your own if needed. You provided an example key earlier; if that key doesn't work, put your valid key here.
+    const API_KEY = 'cbeb05de895341ed9d450844251709';
+    const BASE = 'https://api.weatherapi.com/v1/forecast.json';
+
+    // === DOM ===
+    const locInput = document.getElementById('locationInput');
+    const searchBtn = document.getElementById('searchBtn');
+    const geoBtn = document.getElementById('geoBtn');
+    const resultEl = document.getElementById('result');
+    const errorEl = document.getElementById('error');
+    const locNameEl = document.getElementById('locName');
+    const localTimeEl = document.getElementById('localTime');
+    const condsEl = document.getElementById('conds');
+    const condIconEl = document.getElementById('condIcon');
+    const currentTempEl = document.getElementById('currentTemp');
+    const feelsLikeEl = document.getElementById('feelsLike');
+    const hourlyTrack = document.getElementById('hourlyTrack');
+    const lastUpdatedEl = document.getElementById('lastUpdated');
+
+    // === Helpers ===
+    function showError(msg){ errorEl.style.display='block'; errorEl.textContent=msg; resultEl.style.display='none'; }
+    function clearError(){ errorEl.style.display='none'; errorEl.textContent=''; }
+
+    function formatHour(hourStr){ // input: '2025-09-17 14:00'
+      const d = new Date(hourStr.replace(' ', 'T'));
+      const hh = d.getHours();
+      const ampm = hh >= 12 ? 'PM' : 'AM';
+      const h12 = ((hh + 11) % 12) + 1;
+      return `${h12} ${ampm}`;
+    }
+
+    function buildUrl(q){
+      // days=1 to get today's hourly data
+      return `${BASE}?key=${encodeURIComponent(API_KEY)}&q=${encodeURIComponent(q)}&days=1&aqi=yes&alerts=no`;
+    }
+
+    async function fetchWeather(q){
+      clearError();
+      try{
+        const url = buildUrl(q);
+        lastUpdatedEl.textContent = 'Loading...';
+        const res = await fetch(url);
+        if(!res.ok){
+          const txt = await res.text();
+          throw new Error('API error: ' + res.status + ' — ' + txt);
+        }
+        const data = await res.json();
+        renderWeather(data);
+      }catch(err){
+        console.error(err);
+        showError('Unable to fetch weather: ' + (err.message || err));
+      }
+    }
+
+    function renderWeather(data){
+      if(!data || !data.location || !data.current || !data.forecast){
+        showError('Unexpected API response');
+        return;
+      }
+      resultEl.style.display = 'block';
+      locNameEl.textContent = `${data.location.name}, ${data.location.region || data.location.country}`;
+      localTimeEl.textContent = `Local time: ${data.location.localtime}`;
+      condsEl.textContent = data.current.condition.text;
+      condIconEl.src = 'https:' + data.current.condition.icon;
+      condIconEl.alt = data.current.condition.text;
+      currentTempEl.textContent = `${data.current.temp_c.toFixed(1)} °C`;
+      feelsLikeEl.textContent = `Feels like ${data.current.feelslike_c.toFixed(1)} °C • Humidity ${data.current.humidity}%`;
+      lastUpdatedEl.textContent = `Updated: ${new Date().toLocaleString()}`;
+
+      // hourly
+      hourlyTrack.innerHTML = '';
+      const hours = data.forecast.forecastday[0].hour; // array of 24 objects
+      hours.forEach(h =>{
+        const div = document.createElement('div');
+        div.className = 'hour';
+        div.innerHTML = `
+          <div class="t">${formatHour(h.time)}</div>
+          <div style="margin-top:8px"><img src="https:${h.condition.icon}" alt="" style="width:40px;height:40px"></div>
+          <div class="temp">${h.temp_c.toFixed(1)} °C</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:6px">${h.chance_of_rain || h.will_it_rain ? (h.chance_of_rain + '% rain') : ''}</div>
+        `;
+        hourlyTrack.appendChild(div);
+      });
+    }
+
+    // === Events ===
+    searchBtn.addEventListener('click', ()=>{
+      const q = locInput.value.trim();
+      if(!q){ showError('Please enter a location.'); return; }
+      fetchWeather(q);
+    });
+
+    locInput.addEventListener('keydown', (e)=>{ if(e.key === 'Enter') searchBtn.click(); });
+
+    geoBtn.addEventListener('click', ()=>{
+      clearError();
+      if(!navigator.geolocation){ showError('Geolocation not supported by your browser'); return; }
+      navigator.geolocation.getCurrentPosition(async pos =>{
+        const lat = pos.coords.latitude;
+        const lon = pos.coords.longitude;
+        locInput.value = `${lat},${lon}`;
+        fetchWeather(`${lat},${lon}`);
+      }, err =>{
+        showError('Geolocation error: ' + err.message);
+      }, {timeout:10000});
+    });
+
+    // initial load
+    window.addEventListener('load', ()=> fetchWeather(locInput.value.trim()));
+  </script>
+</body>
+</html>
